@@ -9,6 +9,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Third-party actions are pinned to commit SHAs (the comment shows the release).
+# Dependabot (.github/dependabot.yml) keeps them, and the base image digest, up to date.
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -23,13 +30,16 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U tally" --health-interval 5s --health-timeout 5s --health-retries 10
     strategy:
+      fail-fast: false
       matrix:
         python: ["3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
       - run: pip install -e ".[postgres,dev]"
       - run: ruff check src tests
       - run: pytest -q
@@ -39,15 +49,28 @@ jobs:
   helm:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: azure/setup-helm@v4
-      - run: helm lint deploy/helm/tally --set slack.botToken=xoxb-x --set slack.appToken=xapp-x
-      - run: helm template t deploy/helm/tally --set slack.botToken=xoxb-x --set slack.appToken=xapp-x > /dev/null
-      - run: >-
-          helm template t deploy/helm/tally --set slack.mode=http --set slack.botToken=xoxb-x
-          --set slack.signingSecret=s --set database.type=postgres --set database.postgresUrl=postgres://x
-          --set replicaCount=2 --set ingress.enabled=true > /dev/null
-      - run: cp deploy/kustomize/secrets.env.example deploy/kustomize/secrets.env && kubectl kustomize deploy/kustomize > /dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.2.0
+      - name: helm lint (socket + sqlite, http + postgres + ingress, existingSecret)
+        run: |
+          helm lint deploy/helm/tally --set slack.botToken=xoxb-x --set slack.appToken=xapp-x
+          helm lint deploy/helm/tally --set slack.mode=http --set slack.botToken=xoxb-x \
+            --set slack.signingSecret=s --set database.type=postgres --set database.postgresUrl=postgres://x \
+            --set replicaCount=2 --set ingress.enabled=true
+          helm lint deploy/helm/tally --set existingSecret=tally-secrets
+      - name: helm template
+        run: |
+          helm template t deploy/helm/tally --set slack.botToken=xoxb-x --set slack.appToken=xapp-x > /dev/null
+          helm template t deploy/helm/tally --set slack.mode=http --set slack.botToken=xoxb-x \
+            --set slack.signingSecret=s --set database.type=postgres --set database.postgresUrl=postgres://x \
+            --set replicaCount=2 --set ingress.enabled=true > /dev/null
+          helm template t deploy/helm/tally --set existingSecret=tally-secrets > /dev/null
+      - name: kustomize build
+        run: |
+          cp deploy/kustomize/secrets.env.example deploy/kustomize/secrets.env
+          kubectl kustomize deploy/kustomize > /dev/null
 
   image:
     needs: [test, helm]
@@ -56,24 +79,36 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check the tag matches every version string
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          py=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
+          init=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/tally/__init__.py)
+          chart=$(sed -n 's/^version: //p' deploy/helm/tally/Chart.yaml)
+          app=$(sed -n 's/^appVersion: "\(.*\)"/\1/p' deploy/helm/tally/Chart.yaml)
+          kz=$(sed -n 's/^ *newTag: "\(.*\)"/\1/p' deploy/kustomize/kustomization.yaml)
+          echo "tag=$tag pyproject=$py __init__=$init chart=$chart appVersion=$app kustomize=$kz"
+          for v in "$py" "$init" "$chart" "$app" "$kz"; do [ "$v" = "$tag" ] || { echo "::error::version mismatch"; exit 1; }; done
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: startsWith(github.ref, 'refs/tags/v')
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=sha
-      - uses: docker/build-push-action@v6
+      # Builds both architectures on every push and PR; pushes to GHCR only for v* tags.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64

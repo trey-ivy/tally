@@ -60,7 +60,7 @@ class FakeSlack:
             if method in self.fail:
                 return {"ok": False, "error": self.fail[method]}
             if method == "auth.test":
-                return {"ok": True, "user_id": "UBOT", "bot_id": "BBOT"}
+                return {"ok": True, "user_id": "UBOT", "user": "tally", "bot_id": "BBOT"}
             if method == "chat.postMessage":
                 self._ts += 1
                 return {"ok": True, "channel": params.get("channel"), "ts": f"{self._ts}.000100"}

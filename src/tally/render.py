@@ -69,7 +69,8 @@ def poll_blocks(poll: Poll) -> list[dict[str, Any]]:
     else:
         meta.append("Choose one")
     if poll.hide_results and not poll.closed:
-        meta.append(":see_no_evil: Results hidden until the poll closes")
+        meta.append(":see_no_evil: Results hidden until the poll closes" if poll.closes_at
+                    else ":see_no_evil: Results hidden until the creator closes the poll (⋯ menu)")
     if poll.closed:
         meta.append(f":lock: Closed {_date(poll.closed_at)}" if poll.closed_at else ":lock: Closed")
     elif poll.closes_at:

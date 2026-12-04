@@ -123,6 +123,9 @@ def test_render_hidden_results_hide_counts_and_names():
     text = _all_text(poll_blocks(p))
     assert "<@U1>" not in text and "votes" not in text and "%" not in text
     assert "2 people voted" in text
+    assert "until the creator closes the poll" in text  # no deadline: say how it closes
+    p.closes_at = 1700000000
+    assert "Results hidden until the poll closes" in _all_text(poll_blocks(p))
     p.closed, p.closed_at = True, 1700000000
     text = _all_text(poll_blocks(p))
     assert "<@U1>" in text and "2 votes" in text

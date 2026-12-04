@@ -20,5 +20,5 @@ secretGenerator:
     envs:
       - secrets.env
 images:
-  - name: ghcr.io/your-org/tally
+  - name: ghcr.io/trey-ivy/tally
     newTag: "0.1.0"

@@ -5,6 +5,6 @@ type: application
 version: 0.1.0
 appVersion: "0.1.0"
 keywords: [slack, polls, survey, self-hosted, privacy]
-home: https://github.com/your-org/tally
+home: https://github.com/trey-ivy/tally
 sources:
-  - https://github.com/your-org/tally
+  - https://github.com/trey-ivy/tally

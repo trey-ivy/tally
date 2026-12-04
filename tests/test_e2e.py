@@ -15,6 +15,7 @@ from slack_bolt.adapter.wsgi import SlackRequestHandler
 from tally.__main__ import make_wsgi
 from tally.app import build_app, make_client
 from tally.config import load
+from tally.parse import PollSpec
 
 from .fakeslack import FakeSlack
 
@@ -147,7 +148,7 @@ def test_anonymous_poll_stores_no_user_ids(env):
     click(wsgi, slack, f"{poll_id}:0", "UALICE")
     slack.wait_for("chat.update")
     confirm = slack.wait_for("response_url")[-1]
-    assert "Your vote: *Yes*" in confirm["text"]
+    assert confirm["text"] == "*Secret?*: your vote is now *Yes*."
     poll = store.get(poll_id)
     stored = poll.options[0].voters[0]
     assert stored.startswith("anon:") and "UALICE" not in stored
@@ -221,6 +222,18 @@ def test_modal_flow(env):
     assert resp["response_action"] == "errors" and "invite" in resp["errors"]["channel"]
 
 
+def test_invite_hint_is_plain_in_modal_and_a_mention_in_messages(env):
+    # Modal error text is plain text: a raw <@U...> would be shown literally.
+    wsgi, service, store, slack = env
+    service.bot_user_id, service.bot_user_name = "UBOT", "tally"
+    slack.fail["chat.postMessage"] = "channel_not_found"
+    spec = PollSpec(question="Q", options=["a", "b"])
+    _, plain = service.create(spec, "C1", "UCREATOR", plain_errors=True)
+    assert "/invite @tally" in plain and "<@" not in plain and "`" not in plain
+    _, mrkdwn = service.create(spec, "C1", "UCREATOR")
+    assert "/invite <@UBOT>" in mrkdwn
+
+
 def test_scheduled_close_and_retention(env):
     wsgi, service, store, slack = env
     slash(wsgi, slack, '"Q" "a" "b" --close-in 1h')
@@ -247,3 +260,40 @@ def test_message_deleted_in_slack_drops_data(env):
     while store.get(poll_id) is not None and time.time() < deadline:
         time.sleep(0.02)
     assert store.get(poll_id) is None
+
+
+def test_my_vote_text_escapes_option_text(env):
+    wsgi, service, store, slack = env
+    poll, _ = service.create(PollSpec(question="Q", options=["<!channel> hi", "a & b"], anonymous=True), "C1", "UC")
+    msg = service.vote(poll.id, 0, "UALICE")
+    assert msg == "*Q*: your vote is now *&lt;!channel&gt; hi*."
+
+
+def test_private_feedback_names_the_poll_and_explains_removals(env):
+    wsgi, service, store, slack = env
+    poll, _ = service.create(PollSpec(question="Guess", options=["A", "B"], hide_results=True), "C1", "UC")
+    assert service.vote(poll.id, 0, "UALICE") == "*Guess*: your vote is now *A*."
+    assert service.vote(poll.id, 1, "UALICE") == "*Guess*: your vote is now *B*."
+    assert service.vote(poll.id, 1, "UALICE") == "*Guess*: removed your vote for *B*. You have no vote now."
+    assert service.menu("mine", poll.id, "UALICE") == "*Guess*: you haven't voted on this poll."
+
+    multi, _ = service.create(PollSpec(question="Pick", options=["A", "B", "C"], multiple=True, anonymous=True),
+                              "C1", "UC")
+    service.vote(multi.id, 0, "UALICE")
+    assert service.vote(multi.id, 2, "UALICE") == "*Pick*: your vote is now *A*, *C*."
+    assert service.vote(multi.id, 0, "UALICE") == "*Pick*: removed your vote for *A*. Your vote is now *C*."
+    assert service.menu("mine", multi.id, "UALICE") == "*Pick*: your vote is *C*."
+
+    # Public, visible-results polls show the vote in the message itself: no private reply.
+    public, _ = service.create(PollSpec(question="Open", options=["A", "B"]), "C1", "UC")
+    assert service.vote(public.id, 0, "UALICE") is None
+
+
+def test_private_feedback_shortens_long_questions(env):
+    wsgi, service, store, slack = env
+    question = "Where & when should we hold the very long and detailed planning offsite next year?"
+    poll, _ = service.create(PollSpec(question=question, options=["A", "B"], anonymous=True), "C1", "UC")
+    msg = service.vote(poll.id, 0, "UALICE")
+    title = msg.split("*:")[0].lstrip("*")
+    assert title.endswith("…") and len(title.replace("&amp;", "&")) == 60
+    assert title.startswith("Where &amp; when")

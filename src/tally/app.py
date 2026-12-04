@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 
 from slack_bolt import App
 from slack_sdk import WebClient
@@ -90,9 +91,16 @@ def build_app(cfg: Config, store: Store, client: WebClient | None = None,
         if errors or spec is None or channel is None:
             ack(response_action="errors", errors=errors)
             return
-        _, err = service.create(spec, channel, body["user"]["id"])
+        # The poll is posted before acking so that Slack errors (e.g. a private channel the
+        # bot isn't in) can be shown inside the dialog. Slack requires the ack within 3 s.
+        started = time.monotonic()
+        _, err = service.create(spec, channel, body["user"]["id"], plain_errors=True)
+        elapsed_ms = int((time.monotonic() - started) * 1000)
+        if elapsed_ms > 2000:
+            log.warning("builder submission took %d ms (Slack requires an ack within 3000 ms)", elapsed_ms)
+        log.info("TEMP builder submission acked after %d ms", elapsed_ms)  # TEMP: remove after manual test
         if err:
-            ack(response_action="errors", errors={"channel": err.replace("`", "")})
+            ack(response_action="errors", errors={"channel": err})
             return
         ack()
 

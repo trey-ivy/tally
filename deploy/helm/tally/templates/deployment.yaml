@@ -75,6 +75,10 @@ spec:
             # Make sure socket mode wins even if the Secret also holds a signing secret.
             - name: SLACK_SIGNING_SECRET
               value: ""
+            {{- else }}
+            # Make sure http mode wins even if the Secret also holds an app token.
+            - name: SLACK_APP_TOKEN
+              value: ""
             {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}

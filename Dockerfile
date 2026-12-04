@@ -1,18 +1,18 @@
 # syntax=docker/dockerfile:1
-# Tip: pin the base image by digest in your own builds for fully reproducible images.
-ARG PYTHON_IMAGE=python:3.13-slim
-
-FROM ${PYTHON_IMAGE} AS build
+# Base image pinned by multi-arch index digest (amd64 + arm64) for reproducible builds.
+# Dependabot proposes digest updates. Keep both FROM lines identical.
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS build
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /src
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 RUN pip install --prefix=/install ".[postgres]"
 
-FROM ${PYTHON_IMAGE}
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 LABEL org.opencontainers.image.title="tally" \
       org.opencontainers.image.description="Free, self-hosted, privacy-first polls for Slack" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.source="https://github.com/trey-ivy/tally"
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     TALLY_DATABASE_URL=sqlite:///data/tally.db

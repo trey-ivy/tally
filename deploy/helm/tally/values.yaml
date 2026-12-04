@@ -1,5 +1,5 @@
 image:
-  repository: ghcr.io/your-org/tally
+  repository: ghcr.io/trey-ivy/tally
   # Defaults to the chart's appVersion.
   tag: ""
   pullPolicy: IfNotPresent
@@ -23,7 +23,9 @@ slack:
   signingSecret: ""  # http mode
 
 # Secret key used to pseudonymise voters in anonymous polls (HMAC).
-# Generated automatically and preserved across upgrades when left empty.
+# Generated automatically and preserved across `helm upgrade` when left empty.
+# With GitOps tools that render without cluster access (Argo CD, `helm template`), the key
+# would be regenerated on every render: set it explicitly or use existingSecret instead.
 # Generate your own with: openssl rand -hex 32
 anonKey: ""
 

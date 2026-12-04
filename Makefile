@@ -1,4 +1,4 @@
-IMAGE ?= ghcr.io/your-org/tally
+IMAGE ?= ghcr.io/trey-ivy/tally
 TAG   ?= dev
 
 .PHONY: dev test lint image run helm-template

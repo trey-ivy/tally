@@ -110,7 +110,8 @@ def main() -> int:
 
     app, service = build_app(cfg, store)
     try:
-        service.bot_user_id = app.client.auth_test().get("user_id")
+        auth = app.client.auth_test()
+        service.bot_user_id, service.bot_user_name = auth.get("user_id"), auth.get("user")
     except Exception:  # noqa: BLE001
         log.warning("auth.test failed; invite hints will use a generic name")
 

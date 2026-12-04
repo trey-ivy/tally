@@ -12,7 +12,7 @@ from typing import Any
 from slack_sdk.errors import SlackApiError
 
 from .parse import PollSpec
-from .render import poll_blocks, poll_text
+from .render import escape, poll_blocks, poll_text
 from .store import Option, Poll, Store, VoteOutcome
 
 log = logging.getLogger("tally")
@@ -38,11 +38,18 @@ def _slack_error(exc: SlackApiError) -> str:
         return "unknown_error"
 
 
+def _title(poll: Poll, limit: int = 60) -> str:
+    """The poll question, shortened and bolded, to say which poll an ephemeral message is about."""
+    q = poll.question if len(poll.question) <= limit else poll.question[: limit - 1].rstrip() + "…"
+    return f"*{escape(q)}*"
+
+
 class PollService:
     def __init__(self, store: Store, client: Any, anon_key: bytes, admin_users: frozenset[str] = frozenset(),
-                 bot_user_id: str | None = None):
+                 bot_user_id: str | None = None, bot_user_name: str | None = None):
         self.store = store
         self.bot_user_id = bot_user_id
+        self.bot_user_name = bot_user_name
         self.client = client
         self._anon_key = anon_key
         self._admins = admin_users
@@ -86,8 +93,15 @@ class PollService:
                 log.warning("poll %s: chat.update failed: %s", poll.id, err)
 
     # ---------------------------------------------------------------- actions
-    def create(self, spec: PollSpec, channel_id: str, creator_id: str, now: int | None = None
-               ) -> tuple[Poll | None, str | None]:
+    def _bot_ref(self, plain: bool) -> str:
+        """How to name the bot in an invite hint. Modal errors are plain text, so no <@mention> there."""
+        if plain:
+            return f"@{self.bot_user_name}" if self.bot_user_name else "@Tally"
+        return f"<@{self.bot_user_id}>" if self.bot_user_id else "@Tally"
+
+    def create(self, spec: PollSpec, channel_id: str, creator_id: str, now: int | None = None,
+               plain_errors: bool = False) -> tuple[Poll | None, str | None]:
+        """Store and post a poll. Errors are mrkdwn unless ``plain_errors`` (for modal error text)."""
         now = now or int(time.time())
         poll = Poll(
             question=spec.question,
@@ -111,7 +125,8 @@ class PollService:
             err = _slack_error(exc)
             log.info("poll %s: chat.postMessage failed: %s", poll.id, err)
             msg = _POST_ERRORS.get(err, f"Slack refused to post the poll (`{err}`).")
-            return None, msg.replace("@<app name>", f"<@{self.bot_user_id}>" if self.bot_user_id else "@Tally")
+            msg = msg.replace("@<app name>", self._bot_ref(plain_errors))
+            return None, msg.replace("`", "") if plain_errors else msg
         poll.channel_id, poll.message_ts = resp["channel"], resp["ts"]
         self.store.set_message(poll.id, poll.channel_id, poll.message_ts)
         log.info("poll %s: created (%d options)", poll.id, len(poll.options))
@@ -139,15 +154,24 @@ class PollService:
             return (f"You can pick up to {poll.max_choices} options. "
                     "Click one of your current choices to remove it first.")
         # Voters can't see their own name on anonymous or hidden polls, so confirm privately.
+        # Ephemeral messages appear at the bottom of the channel, not under the poll, so each
+        # one names the poll it belongs to.
         if poll.anonymous or poll.hide_results:
-            return self._my_votes_text(poll, key)
+            mine = self._my_choices(poll, key)
+            if outcome is VoteOutcome.REMOVED:
+                removed = poll.options[idx].text if idx < len(poll.options) else "that option"
+                rest = f"Your vote is now {mine}." if mine else "You have no vote now."
+                return f"{_title(poll)}: removed your vote for *{escape(removed)}*. {rest}"
+            return f"{_title(poll)}: your vote is now {mine}." if mine else f"{_title(poll)}: you have no vote now."
         return None
 
-    def _my_votes_text(self, poll: Poll, key: str) -> str:
+    def _my_choices(self, poll: Poll, key: str) -> str:
         mine = [poll.options[i].text for i in self.store.votes_by(poll.id, key) if i < len(poll.options)]
-        if not mine:
-            return "You haven't voted on this poll."
-        return "Your vote: " + ", ".join(f"*{m}*" for m in mine)
+        return ", ".join(f"*{escape(m)}*" for m in mine)
+
+    def _my_votes_text(self, poll: Poll, key: str) -> str:
+        mine = self._my_choices(poll, key)
+        return f"{_title(poll)}: your vote is {mine}." if mine else f"{_title(poll)}: you haven't voted on this poll."
 
     def menu(self, action: str, poll_id: str, user_id: str) -> str | None:
         poll = self.store.get(poll_id)

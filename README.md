@@ -59,29 +59,23 @@ Type `/poll help` in Slack for the full syntax.
    Copy the `xapp-…` token.
 4. **Install App** → install to your workspace. Copy the **Bot User OAuth Token** (`xoxb-…`).
 
-### 2. Build and push the image
-
-```bash
-docker build -t registry.example.com/tally:0.1.0 .
-docker push registry.example.com/tally:0.1.0
-```
-
-(Or push a `v*` tag to GitHub. The included workflow publishes multi-arch images to GHCR.)
-
-### 3. Install
+### 2. Install
 
 ```bash
 helm install tally deploy/helm/tally -n tally --create-namespace \
-  --set image.repository=registry.example.com/tally \
   --set slack.botToken=xoxb-... \
   --set slack.appToken=xapp-...
 ```
+
+This uses the published multi-arch image `ghcr.io/trey-ivy/tally` (amd64 and arm64). To build your
+own instead: `docker build -t registry.example.com/tally:0.1.0 .`, push it, and add
+`--set image.repository=registry.example.com/tally --set image.tag=0.1.0`.
 
 For production, keep secrets out of Helm values: create a Secret with your secrets manager
 (External Secrets, Sealed Secrets, Vault…) and pass `--set existingSecret=tally-secrets`. It must
 contain `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN` and `TALLY_ANON_KEY` (`openssl rand -hex 32`).
 
-### 4. Use it
+### 3. Use it
 
 Type `/poll help` in any channel. In private channels, `/invite @Tally` first.
 
@@ -97,7 +91,7 @@ kubectl apply -k deploy/kustomize
 ```bash
 docker run -d --name tally -v tally-data:/data \
   -e SLACK_BOT_TOKEN=xoxb-... -e SLACK_APP_TOKEN=xapp-... -e TALLY_ANON_KEY=$(openssl rand -hex 32) \
-  registry.example.com/tally:0.1.0
+  ghcr.io/trey-ivy/tally:0.1.0
 ```
 
 ---
