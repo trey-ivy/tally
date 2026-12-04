@@ -21,7 +21,7 @@ Issues = "https://github.com/trey-ivy/tally/issues"
 
 [project.optional-dependencies]
 postgres = ["psycopg[binary]==3.3.9"]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = ["pytest>=9.2.0", "ruff>=0.6"]
 
 [project.scripts]
 tally = "tally.__main__:main"
