@@ -1,0 +1,19 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tally
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: tally
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports:
+        - {port: 8080, protocol: TCP}
+  egress:
+    - ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+    # Slack Web API + Socket Mode (Slack publishes no fixed IP ranges)
+    - ports:
+        - {port: 443, protocol: TCP}

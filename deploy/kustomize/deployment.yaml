@@ -1,0 +1,61 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tally
+spec:
+  replicas: 1          # SQLite: exactly one replica
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: tally
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: tally
+    spec:
+      serviceAccountName: tally
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      terminationGracePeriodSeconds: 20
+      containers:
+        - name: tally
+          image: ghcr.io/your-org/tally:0.1.0
+          envFrom:
+            - secretRef: {name: tally}
+          env:
+            - {name: TALLY_DATABASE_URL, value: "sqlite:///data/tally.db"}
+            - {name: TALLY_RETENTION, value: "30d"}
+            - {name: TALLY_LOG_LEVEL, value: "INFO"}
+          ports:
+            - {name: http, containerPort: 8080}
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 20
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: tally-data}
+        - name: tmp
+          emptyDir: {}

@@ -1,0 +1,20 @@
+Tally is deployed in {{ .Values.slack.mode }} mode ({{ .Values.database.type }} storage).
+
+Check it's connected:
+  kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "tally.fullname" . }}
+  kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "tally.fullname" . }}
+
+{{- if eq .Values.slack.mode "http" }}
+
+HTTP mode: point the slash command URL and the Interactivity Request URL of your
+Slack app at https://<your-host>/slack/events
+{{- if not .Values.ingress.enabled }}
+WARNING: ingress.enabled=false. Slack must be able to reach /slack/events over HTTPS.
+{{- end }}
+{{- end }}
+{{- if and (eq .Values.database.type "sqlite") (not .Values.persistence.enabled) }}
+
+WARNING: persistence is disabled. Polls will be lost when the pod restarts.
+{{- end }}
+
+Then, in Slack, type:  {{ .Values.slack.command }} help

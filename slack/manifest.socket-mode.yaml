@@ -1,0 +1,35 @@
+# Slack app manifest for Socket Mode (recommended).
+# The app opens an outbound WebSocket to Slack, so your cluster needs no ingress,
+# no public URL and no TLS certificate.
+#
+# Create the app: https://api.slack.com/apps -> Create New App -> From an app manifest
+display_information:
+  name: Tally
+  description: Free, self-hosted, private polls.
+  background_color: "#2c2d30"
+  long_description: >-
+    Tally is a free, open-source polling app that your team hosts on its own
+    infrastructure. It collects no analytics or telemetry, never reads your
+    messages or user profiles, and anonymous polls store only one-way hashes
+    instead of user IDs. Type /poll to get started.
+features:
+  bot_user:
+    display_name: Tally
+    always_online: true
+  slash_commands:
+    - command: /poll
+      description: Create a poll
+      usage_hint: '"Question?" "Option 1" "Option 2" [--anonymous] [--multiple] [--close-in 1d]'
+      should_escape: false
+oauth_config:
+  scopes:
+    bot:
+      - commands          # receive /poll
+      - chat:write        # post and update poll messages
+      - chat:write.public # post in public channels without being invited first
+settings:
+  interactivity:
+    is_enabled: true
+  org_deploy_enabled: false
+  socket_mode_enabled: true
+  token_rotation_enabled: false

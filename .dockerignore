@@ -1,0 +1,11 @@
+**/__pycache__
+**/*.pyc
+.git
+.github
+.venv
+.pytest_cache
+.ruff_cache
+deploy
+tests
+*.db
+*.env

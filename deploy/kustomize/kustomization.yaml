@@ -1,0 +1,24 @@
+# Plain-manifest install (socket mode + SQLite):
+#   cp secrets.env.example secrets.env && $EDITOR secrets.env
+#   kubectl apply -k deploy/kustomize
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: tally
+labels:
+  - includeSelectors: true
+    pairs:
+      app.kubernetes.io/name: tally
+resources:
+  - namespace.yaml
+  - serviceaccount.yaml
+  - pvc.yaml
+  - deployment.yaml
+  - service.yaml
+  - networkpolicy.yaml
+secretGenerator:
+  - name: tally
+    envs:
+      - secrets.env
+images:
+  - name: ghcr.io/your-org/tally
+    newTag: "0.1.0"

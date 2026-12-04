@@ -1,0 +1,128 @@
+{{- $sqlite := eq .Values.database.type "sqlite" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "tally.fullname" . }}
+  labels:
+    {{- include "tally.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  {{- if $sqlite }}
+  strategy:
+    type: Recreate
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "tally.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        {{- if not .Values.existingSecret }}
+        checksum/config: {{ toJson (list .Values.slack .Values.anonKey .Values.database .Values.config) | sha256sum }}
+        {{- end }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "tally.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "tally.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      terminationGracePeriodSeconds: 20
+      containers:
+        - name: tally
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          envFrom:
+            - secretRef:
+                name: {{ include "tally.secretName" . }}
+          env:
+            - name: TALLY_LISTEN_ADDR
+              value: "0.0.0.0:8080"
+            - name: TALLY_COMMAND
+              value: {{ .Values.slack.command | quote }}
+            - name: TALLY_RETENTION
+              value: {{ .Values.config.retention | toString | quote }}
+            {{- with .Values.config.maxPollAge }}
+            - name: TALLY_MAX_POLL_AGE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.config.adminUsers }}
+            - name: TALLY_ADMIN_USERS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            - name: TALLY_LOG_LEVEL
+              value: {{ .Values.config.logLevel | quote }}
+            {{- if $sqlite }}
+            - name: TALLY_DATABASE_URL
+              value: "sqlite:///data/tally.db"
+            {{- end }}
+            {{- if eq .Values.slack.mode "socket" }}
+            # Make sure socket mode wins even if the Secret also holds a signing secret.
+            - name: SLACK_SIGNING_SECRET
+              value: ""
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 20
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if $sqlite }}
+            - name: data
+              mountPath: /data
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- if $sqlite }}
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.existingClaim | default (include "tally.fullname" .) }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

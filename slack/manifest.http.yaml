@@ -1,0 +1,29 @@
+# Slack app manifest for HTTP mode. Use this only if you prefer Slack to call
+# into your cluster (requires a public HTTPS ingress). Replace tally.example.com.
+display_information:
+  name: Tally
+  description: Free, self-hosted, private polls.
+  background_color: "#2c2d30"
+features:
+  bot_user:
+    display_name: Tally
+    always_online: true
+  slash_commands:
+    - command: /poll
+      url: https://tally.example.com/slack/events
+      description: Create a poll
+      usage_hint: '"Question?" "Option 1" "Option 2" [--anonymous] [--multiple] [--close-in 1d]'
+      should_escape: false
+oauth_config:
+  scopes:
+    bot:
+      - commands
+      - chat:write
+      - chat:write.public
+settings:
+  interactivity:
+    is_enabled: true
+    request_url: https://tally.example.com/slack/events
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false

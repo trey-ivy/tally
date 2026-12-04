@@ -1,0 +1,10 @@
+apiVersion: v2
+name: tally
+description: Free, self-hosted, privacy-first polls for Slack
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords: [slack, polls, survey, self-hosted, privacy]
+home: https://github.com/your-org/tally
+sources:
+  - https://github.com/your-org/tally

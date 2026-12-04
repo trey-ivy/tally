@@ -1,0 +1,123 @@
+image:
+  repository: ghcr.io/your-org/tally
+  # Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# SQLite supports exactly one replica. Use database.type=postgres to run more.
+replicaCount: 1
+
+slack:
+  # "socket" (recommended): outbound WebSocket to Slack, no ingress or public URL needed.
+  # "http": Slack calls https://<your-host>/slack/events; requires ingress + signingSecret.
+  mode: socket
+  # Must match the slash command configured in your Slack app.
+  command: /poll
+  # Ignored when existingSecret is set.
+  botToken: ""       # xoxb-...
+  appToken: ""       # xapp-...  (socket mode)
+  signingSecret: ""  # http mode
+
+# Secret key used to pseudonymise voters in anonymous polls (HMAC).
+# Generated automatically and preserved across upgrades when left empty.
+# Generate your own with: openssl rand -hex 32
+anonKey: ""
+
+# Use a Secret you manage yourself (e.g. via External Secrets / Sealed Secrets / Vault).
+# Expected keys: SLACK_BOT_TOKEN, TALLY_ANON_KEY, plus SLACK_APP_TOKEN (socket mode)
+# or SLACK_SIGNING_SECRET (http mode), plus TALLY_DATABASE_URL when database.type=postgres.
+existingSecret: ""
+
+database:
+  # "sqlite" (default, single replica, stored on a PVC) or "postgres".
+  type: sqlite
+  # postgres://user:password@host:5432/tally?sslmode=require  (stored in the chart's Secret)
+  postgresUrl: ""
+
+persistence:
+  # Only used with SQLite. Use block storage (RWO); avoid NFS for SQLite.
+  enabled: true
+  size: 1Gi
+  storageClass: ""
+  accessMode: ReadWriteOnce
+  existingClaim: ""
+
+config:
+  # Delete closed polls from the database after this long ("0" keeps them forever).
+  retention: 30d
+  # Automatically close polls without a deadline after this long (e.g. "90d"). Empty disables.
+  maxPollAge: ""
+  # Slack user IDs (not names) allowed to close/delete any poll.
+  adminUsers: []
+  logLevel: INFO
+
+# Extra environment variables, e.g. HTTPS_PROXY for a corporate egress proxy.
+extraEnv: []
+
+service:
+  type: ClusterIP
+  port: 8080
+
+# Only needed for slack.mode=http.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: tally.example.com
+  tls: []
+  #  - secretName: tally-tls
+  #    hosts: [tally.example.com]
+
+networkPolicy:
+  enabled: true
+  # Slack does not publish fixed IP ranges, so HTTPS egress is open by default.
+  # Narrow this if you route Slack traffic through an egress proxy.
+  httpsEgressCIDRs:
+    - 0.0.0.0/0
+  # Where Postgres lives (when database.type=postgres). Empty = any destination on the port.
+  postgresPort: 5432
+  postgresTo: []
+  #  - namespaceSelector:
+  #      matchLabels: {kubernetes.io/metadata.name: databases}
+  # Who may reach port 8080. Empty = anyone in the cluster (needed for http mode ingress).
+  ingressFrom: []
+  extraEgress: []
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+priorityClassName: ""
+nodeSelector: {}
+tolerations: []
+affinity: {}
