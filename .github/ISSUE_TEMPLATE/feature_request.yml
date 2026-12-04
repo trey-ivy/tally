@@ -1,0 +1,20 @@
+name: Feature request
+description: Suggest an improvement.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+    validations: {required: true}
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Tally to do?
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      description: Tally keeps to three Slack scopes, no telemetry and minimal data. See CONTRIBUTING.md.
+      options:
+        - label: This works without new Slack scopes, event subscriptions or calls to other services.

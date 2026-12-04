@@ -1,0 +1,32 @@
+name: Bug report
+description: Something doesn't work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Don't paste tokens, `TALLY_ANON_KEY`, Slack user IDs or DEBUG logs.** Redact them first.
+        Security problems go to [private vulnerability reporting](https://github.com/trey-ivy/tally/security/advisories/new), not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include the exact `/poll` command or the dialog settings you used.
+    validations: {required: true}
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs (INFO level, redacted)
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Tally version or image tag
+      placeholder: ghcr.io/trey-ivy/tally:0.1.0
+    validations: {required: true}
+  - type: dropdown
+    id: setup
+    attributes:
+      label: Setup
+      multiple: true
+      options: [Socket Mode, HTTP mode, SQLite, Postgres, Helm, Kustomize, Docker]
