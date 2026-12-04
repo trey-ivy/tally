@@ -3,33 +3,25 @@
 **Free, open-source, self-hosted polls for Slack.** It works like Polly, with no SaaS, no per-seat pricing,
 no analytics and no data leaving your infrastructure.
 
-```
-📊 Where should we go for the offsite?
-Choose one  ·  ⏰ Closes Fri, Dec 11 at 5:00 PM
-───────────────────────────────────────────────
-1️⃣ Lake cabin                                         [ Vote ]
-   `███████░░░░░` 58%  ·  7 votes
-   @ana @ben @chen @dev @eli @fay @gus
-2️⃣ City hotel                                         [ Vote ]
-   `█████░░░░░░░` 42%  ·  5 votes
-   @hal @ivy @jo @kai @lu
-───────────────────────────────────────────────
-12 people voted  ·  Poll by @sam                         ⋯
-```
+<p align="center">
+  <img src="docs/poll.png" width="640"
+       alt="A Tally poll in Slack: 'Where should we go for the offsite?' with three options, Vote buttons, a closing date and a menu">
+</p>
 
 ## Why Tally
 
 - **Private by design.** No telemetry, no analytics, no third-party calls. Tally only talks to
-  `slack.com`. It requests three bot scopes (`commands`, `chat:write`, `chat:write.public`), so it
+  Slack (and your Postgres, if you use one). It requests three bot scopes (`commands`, `chat:write`, `chat:write.public`), so it
   **cannot read your messages, channels or user profiles**. See [PRIVACY.md](PRIVACY.md).
 - **Truly anonymous polls.** Anonymous votes are stored as a keyed one-way hash per poll, never
-  as a user ID. Not even a database admin can see who voted for what.
+  as a user ID. A database admin can't see who voted for what without also having the separate
+  hashing key (see [PRIVACY.md](PRIVACY.md)).
 - **Data expires.** Closed polls are deleted from the database after 30 days by default.
 - **No ingress needed.** The default **Socket Mode** opens an outbound WebSocket to Slack, so you
   need no public URL, load balancer or TLS certificate. Run it in a private cluster.
 - **Tiny and boring to run.** It's one small Python process with two dependencies (Slack's official
   SDK). SQLite on a PVC by default, or Postgres for HA. It runs as non-root with a read-only root
-  filesystem, restricted Pod Security, and a NetworkPolicy that allows only DNS + HTTPS egress.
+  filesystem, restricted Pod Security, and a NetworkPolicy that allows only DNS, HTTPS and (if used) Postgres egress.
 
 ## Features
 
@@ -38,7 +30,7 @@ Choose one  ·  ⏰ Closes Fri, Dec 11 at 5:00 PM
 | Quick polls | `/poll "Lunch?" "Pizza" "Tacos" "Sushi"` |
 | Poll builder | `/poll` with no arguments opens a dialog (question, options, channel, settings) |
 | Single or multiple choice | `--multiple`, or `--limit 2` for "pick up to 2" |
-| Anonymous | `--anonymous`: results show counts only; voters get a private confirmation |
+| Anonymous | `--anonymous`: results show counts only; voters get a private confirmation that names the poll |
 | Hidden results | `--hide-results`: counts are revealed when the poll closes |
 | Deadlines | `--close-in 2h` (`30m`, `2h`, `3d`, `1w`); polls close and lock themselves |
 | Change your vote | Click again to remove; in single-choice polls a new click switches your vote |
@@ -47,17 +39,23 @@ Choose one  ·  ⏰ Closes Fri, Dec 11 at 5:00 PM
 
 Type `/poll help` in Slack for the full syntax.
 
+| Anonymous poll | Poll builder (`/poll`) |
+|---|---|
+| <img src="docs/anonymous.png" width="420" alt="An anonymous poll showing vote counts only, with a private 'your vote is now OK' confirmation below it"> | <img src="docs/builder.png" width="360" alt="The 'Create a poll' dialog with question, options, channel picker and settings"> |
+
 ---
 
 ## Quick start (Kubernetes + Helm, ~5 minutes)
 
 ### 1. Create the Slack app
 
-1. Go to <https://api.slack.com/apps> → **Create New App** → **From an app manifest**.
-2. Pick your workspace and paste [`slack/manifest.socket-mode.yaml`](slack/manifest.socket-mode.yaml).
-3. **Basic Information → App-Level Tokens → Generate**, add the scope `connections:write`.
-   Copy the `xapp-…` token.
-4. **Install App** → install to your workspace. Copy the **Bot User OAuth Token** (`xoxb-…`).
+1. Go to <https://api.slack.com/apps> → **Create New App** → **Paste a manifest**, and pick your workspace.
+2. On the **YAML** tab, replace the contents with [`slack/manifest.socket-mode.yaml`](slack/manifest.socket-mode.yaml)
+   → **Next** → **Create**. (If another app in your workspace already uses `/poll`, change the command
+   in the manifest and set `TALLY_COMMAND` / `slack.command` to match.)
+3. **Basic Information → App-Level Tokens → Generate Token and Scopes**, add the scope
+   `connections:write`, and copy the `xapp-…` token.
+4. **Install App → Install to *workspace***, and copy the **Bot User OAuth Token** (`xoxb-…`).
 
 ### 2. Install
 
@@ -71,9 +69,16 @@ This uses the published multi-arch image `ghcr.io/trey-ivy/tally` (amd64 and arm
 own instead: `docker build -t registry.example.com/tally:0.1.0 .`, push it, and add
 `--set image.repository=registry.example.com/tally --set image.tag=0.1.0`.
 
+**Storage:** SQLite needs block storage (`ReadWriteOnce`); its locking is unreliable on NFS. If your
+cluster's default StorageClass is NFS-based, add `--set persistence.storageClass=<block class>`
+(for example `local-path` on k3s, or your cloud's disk class).
+
 For production, keep secrets out of Helm values: create a Secret with your secrets manager
 (External Secrets, Sealed Secrets, Vault…) and pass `--set existingSecret=tally-secrets`. It must
-contain `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN` and `TALLY_ANON_KEY` (`openssl rand -hex 32`).
+contain `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN` and `TALLY_ANON_KEY` (`openssl rand -hex 32`), plus
+`TALLY_DATABASE_URL` if you use Postgres. If you let the chart generate the anonymous-vote key,
+note that GitOps tools that render without cluster access (Argo CD, `helm template`) would generate a
+new one on every render: use `existingSecret` or set `anonKey` there.
 
 ### 3. Use it
 
@@ -85,6 +90,10 @@ Type `/poll help` in any channel. In private channels, `/invite @Tally` first.
 cp deploy/kustomize/secrets.env.example deploy/kustomize/secrets.env   # fill it in
 kubectl apply -k deploy/kustomize
 ```
+
+This creates a `tally` namespace that enforces the "restricted" Pod Security level. The PVC uses your
+default StorageClass. If that's NFS, add `storageClassName` to `deploy/kustomize/pvc.yaml` (see
+**Storage** above).
 
 ### Anywhere else (Docker, Nomad, a VM)
 
@@ -140,7 +149,16 @@ helm upgrade tally deploy/helm/tally --reuse-values \
 
 Votes are applied in a row-locked transaction, and scheduled closes use
 `UPDATE … RETURNING`, so each poll closes exactly once across replicas. The schema is created
-automatically on startup.
+automatically on startup, so the database user must own the database or have `CREATE` on schema
+`public` (not granted by default since Postgres 15):
+
+```sql
+CREATE ROLE tally LOGIN PASSWORD '...';
+CREATE DATABASE tally OWNER tally;
+```
+
+URL-encode special characters in the password. The chart's NetworkPolicy allows egress on port 5432
+to any destination; narrow it with `networkPolicy.postgresTo`.
 
 ---
 
@@ -162,6 +180,8 @@ health checks, housekeeping).
 
 ## Development
 
+Requires Python 3.11+.
+
 ```bash
 python -m venv .venv && . .venv/bin/activate
 make dev
@@ -172,7 +192,11 @@ TALLY_TEST_POSTGRES_URL=postgresql://localhost/tally make test   # + Postgres
 The test suite includes end-to-end tests that send signed Slack requests through the real Bolt
 app against an in-process fake Slack API, so you can run it without a Slack workspace.
 
-To try it against a real workspace, put your tokens in `.env` and run `make run`.
+To try it against a real workspace, put `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN` and `TALLY_ANON_KEY` in
+`.env` (git-ignored; never commit it) and run `make run`. Stop any other running copy first: two
+Socket Mode connections on the same app token split Slack's events between them.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the project's ground rules and release process.
 
 ## Roadmap ideas
 
@@ -180,6 +204,10 @@ Contributions welcome: let participants add options, App Home with "my open poll
 reminder for non-voters in a channel, CSV export for the poll creator, Prometheus metrics (aggregate
 counts only), and localisation.
 
+## Security
+
+Please report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
+
 ## License
 
-MIT
+[MIT](LICENSE) © Dennis T Ivy Jr.
