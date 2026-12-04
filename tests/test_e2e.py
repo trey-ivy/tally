@@ -84,6 +84,24 @@ def last_blocks(slack, method="chat.update"):
     return json.dumps(slack.of(method)[-1]["blocks"])
 
 
+def posted_poll(slack, store, index=0):
+    """Wait for the poll to be posted *and* fully stored, then return (post params, poll_id).
+
+    Fake Slack records chat.postMessage when the request arrives, but the app stores the
+    message timestamp only after the response, in a background thread. Waiting for both
+    keeps the tests deterministic on slow CI runners.
+    """
+    post = slack.wait_for("chat.postMessage", index + 1)[index]
+    poll_id = next(b["accessory"]["value"] for b in post["blocks"] if "accessory" in b).split(":")[0]
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        poll = store.get(poll_id)
+        if poll is not None and poll.message_ts:
+            return post, poll_id
+        time.sleep(0.02)
+    raise AssertionError(f"poll {poll_id} was never stored with a message timestamp")
+
+
 def test_rejects_bad_signature(env):
     wsgi, *_ = env
     status, _ = call(wsgi, "command=/poll&text=x", secret="wrong")
@@ -101,10 +119,8 @@ def test_full_poll_lifecycle(env):
     wsgi, service, store, slack = env
     status, _ = slash(wsgi, slack, '"Lunch?" "Pizza" "Tacos"')
     assert status == 200
-    post = slack.wait_for("chat.postMessage")[0]
+    post, poll_id = posted_poll(slack, store)
     assert post["channel"] == "C1" and "Lunch?" in json.dumps(post["blocks"])
-    value = next(b["accessory"]["value"] for b in post["blocks"] if "accessory" in b)
-    poll_id = value.split(":")[0]
     assert store.get(poll_id).message_ts
 
     click(wsgi, slack, f"{poll_id}:0", "UALICE")
@@ -143,8 +159,7 @@ def test_full_poll_lifecycle(env):
 def test_anonymous_poll_stores_no_user_ids(env):
     wsgi, service, store, slack = env
     slash(wsgi, slack, '"Secret?" "Yes" "No" --anonymous')
-    post = slack.wait_for("chat.postMessage")[0]
-    poll_id = next(b["accessory"]["value"] for b in post["blocks"] if "accessory" in b).split(":")[0]
+    post, poll_id = posted_poll(slack, store)
     click(wsgi, slack, f"{poll_id}:0", "UALICE")
     slack.wait_for("chat.update")
     confirm = slack.wait_for("response_url")[-1]
@@ -161,8 +176,7 @@ def test_anonymous_poll_stores_no_user_ids(env):
 def test_limit_message(env):
     wsgi, service, store, slack = env
     slash(wsgi, slack, '"Pick" "A" "B" "C" --limit 1 --multiple=2')
-    post = slack.wait_for("chat.postMessage")[0]
-    poll_id = next(b["accessory"]["value"] for b in post["blocks"] if "accessory" in b).split(":")[0]
+    post, poll_id = posted_poll(slack, store)
     for i in range(3):
         click(wsgi, slack, f"{poll_id}:{i}", "UALICE", action_id=f"vote_{i}")
         time.sleep(0.1)
@@ -237,8 +251,7 @@ def test_invite_hint_is_plain_in_modal_and_a_mention_in_messages(env):
 def test_scheduled_close_and_retention(env):
     wsgi, service, store, slack = env
     slash(wsgi, slack, '"Q" "a" "b" --close-in 1h')
-    post = slack.wait_for("chat.postMessage")[0]
-    poll_id = next(b["accessory"]["value"] for b in post["blocks"] if "accessory" in b).split(":")[0]
+    post, poll_id = posted_poll(slack, store)
     assert service.tick() == 0
     assert service.tick(now=int(time.time()) + 3601) == 1
     assert store.get(poll_id).closed
@@ -251,8 +264,7 @@ def test_scheduled_close_and_retention(env):
 def test_message_deleted_in_slack_drops_data(env):
     wsgi, service, store, slack = env
     slash(wsgi, slack, '"Q" "a" "b"')
-    post = slack.wait_for("chat.postMessage")[0]
-    poll_id = next(b["accessory"]["value"] for b in post["blocks"] if "accessory" in b).split(":")[0]
+    post, poll_id = posted_poll(slack, store)
     slack.fail["chat.update"] = "message_not_found"
     click(wsgi, slack, f"{poll_id}:0", "UALICE")
     slack.wait_for("chat.update")
