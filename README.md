@@ -1,6 +1,6 @@
 # Tally
 
-**Free, open-source, self-hosted polls for Slack.** It works like Polly, with no SaaS, no per-seat pricing,
+**Free, open-source, self-hosted polls for Slack.** No SaaS, no per-seat pricing,
 no analytics and no data leaving your infrastructure.
 
 <p align="center">
